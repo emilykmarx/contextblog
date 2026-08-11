@@ -13,10 +13,12 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"html/template"
 	"log"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/emilykmarx/contextblog/google"
@@ -24,8 +26,23 @@ import (
 )
 
 func main() {
+	var http_version int
+	flag.IntVar(&http_version, "http-version", 1, "http version (1 or 2, default 1)")
+	flag.Parse()
+
 	http.HandleFunc("/search", handleSearch)
-	log.Fatal(http.ListenAndServe(":8080", nil))
+	if http_version == 1 {
+		// curl 'http://localhost:8080/search?q=golang&timeout=1s'
+		log.Fatal(http.ListenAndServe(":8080", nil)) // HTTP/1
+	} else {
+		if http_version != 2 {
+			flag.Usage()
+			os.Exit(1)
+		}
+		// go run "$(go env GOROOT)/src/crypto/tls/generate_cert.go" --host 127.0.0.1 --rsa-bits=2048 --ca
+		// curl --insecure 'https://localhost:8080/search?q=golang&timeout=1s'
+		log.Fatal(http.ListenAndServeTLS(":8080", "cert.pem", "key.pem", nil)) // HTTP/2
+	}
 }
 
 // handleSearch handles URLs like /search?q=golang&timeout=1s by forwarding the

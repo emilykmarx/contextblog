@@ -10,7 +10,7 @@ package google
 
 import (
 	"context"
-	"encoding/json"
+	"io"
 	"net/http"
 
 	"github.com/emilykmarx/contextblog/userip"
@@ -25,11 +25,11 @@ type Result struct {
 }
 
 // Search sends query to Google search and returns the results.
-func Search(ctx context.Context, query string) (Results, error) {
+func Search(ctx context.Context, query string) (string, error) {
 	// Prepare the Google Search API request.
 	req, err := http.NewRequest("GET", "https://ajax.googleapis.com/ajax/services/search/web?v=1.0", nil)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	q := req.URL.Query()
 	q.Set("q", query)
@@ -44,29 +44,15 @@ func Search(ctx context.Context, query string) (Results, error) {
 
 	// Issue the HTTP request and handle the response. The httpDo function
 	// cancels the request if ctx.Done is closed.
-	var results Results
+	var results string
 	err = httpDo(ctx, req, func(resp *http.Response, err error) error {
 		if err != nil {
 			return err
 		}
 		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
 
-		// Parse the JSON search result.
-		// https://developers.google.com/web-search/docs/#fonje
-		var data struct {
-			ResponseData struct {
-				Results []struct {
-					TitleNoFormatting string
-					URL               string
-				}
-			}
-		}
-		if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
-			return err
-		}
-		for _, res := range data.ResponseData.Results {
-			results = append(results, Result{Title: res.TitleNoFormatting, URL: res.URL})
-		}
+		results = "RESPONSE FROM BACKEND:\n" + string(body)
 		return nil
 	})
 	// httpDo waits for the closure we provided to return, so it's safe to

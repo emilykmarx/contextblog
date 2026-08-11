@@ -13,34 +13,29 @@ package main
 
 import (
 	"context"
-	"flag"
 	"fmt"
-	"html/template"
+	"io"
 	"log"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/emilykmarx/contextblog/google"
 	"github.com/emilykmarx/contextblog/userip"
+	"github.com/emilykmarx/contextblog/util"
 )
 
 func main() {
-	var http_version int
-	flag.IntVar(&http_version, "http-version", 1, "http version (1 or 2, default 1)")
-	flag.Parse()
+	http_version := util.ParseArgs()
 
 	http.HandleFunc("/search", handleSearch)
+	client_url := "localhost:8080/search?q=golang&timeout=1s"
+
 	if http_version == 1 {
-		// curl 'http://localhost:8080/search?q=golang&timeout=1s'
+		fmt.Printf("Client command: curl 'http://%v'\n", client_url)
 		log.Fatal(http.ListenAndServe(":8080", nil)) // HTTP/1
 	} else {
-		if http_version != 2 {
-			flag.Usage()
-			os.Exit(1)
-		}
-		// go run "$(go env GOROOT)/src/crypto/tls/generate_cert.go" --host 127.0.0.1 --rsa-bits=2048 --ca
-		// curl --insecure 'https://localhost:8080/search?q=golang&timeout=1s'
+		fmt.Printf("Client command: curl --insecure 'https://%v'\n", client_url)
+		// To generate certs for server: go run "$(go env GOROOT)/src/crypto/tls/generate_cert.go" --host 127.0.0.1 --rsa-bits=2048 --ca
 		log.Fatal(http.ListenAndServeTLS(":8080", "cert.pem", "key.pem", nil)) // HTTP/2
 	}
 }
@@ -49,7 +44,6 @@ func main() {
 // query to google.Search. If the query param includes timeout, the search is
 // canceled after that duration elapses.
 func handleSearch(w http.ResponseWriter, req *http.Request) {
-	fmt.Println("RECVD")
 	// ctx is the Context for this handler. Calling cancel closes the
 	// ctx.Done channel, which is the cancellation signal for requests
 	// started by this handler.
@@ -82,37 +76,11 @@ func handleSearch(w http.ResponseWriter, req *http.Request) {
 	}
 	ctx = userip.NewContext(ctx, userIP)
 
-	// Run the Google search and print the results.
-	start := time.Now()
+	// Run the Google search and respond to the client with the results.
 	results, err := google.Search(ctx, query)
-	elapsed := time.Since(start)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if err := resultsTemplate.Execute(w, struct {
-		Results          google.Results
-		Timeout, Elapsed time.Duration
-	}{
-		Results: results,
-		Timeout: timeout,
-		Elapsed: elapsed,
-	}); err != nil {
-		log.Print(err)
-		return
-	}
+	io.WriteString(w, string(results))
 }
-
-var resultsTemplate = template.Must(template.New("results").Parse(`
-<html>
-<head/>
-<body>
-  <ol>
-  {{range .Results}}
-    <li>{{.Title}} - <a href="{{.URL}}">{{.URL}}</a></li>
-  {{end}}
-  </ol>
-  <p>{{len .Results}} results in {{.Elapsed}}; timeout {{.Timeout}}</p>
-</body>
-</html>
-`))
